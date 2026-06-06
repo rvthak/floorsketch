@@ -6,6 +6,8 @@ a seamless apartment layout.
 
 No build step, no dependencies, no server. Just open `index.html` in a browser.
 
+![FloorSketch screenshot](FloorSketch.png)
+
 ## Features
 
 - **Add rooms** by name, width, and height (in meters)
