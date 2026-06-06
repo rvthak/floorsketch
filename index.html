@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FloorSketch — Apartment Planner</title>
+<style>
+  :root {
+    --bg: #1e2228;
+    --panel: #2a2f37;
+    --panel-2: #333a44;
+    --accent: #4a9eff;
+    --accent-2: #3d8ae0;
+    --text: #e6e9ee;
+    --muted: #8b95a3;
+    --border: #3a414c;
+    --danger: #e05a5a;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg); color: var(--text);
+    overflow: hidden;
+  }
+  #app { display: flex; height: 100vh; }
+
+  /* Sidebar */
+  #sidebar {
+    width: 280px; flex-shrink: 0;
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    display: flex; flex-direction: column;
+    overflow-y: auto;
+  }
+  #sidebar h1 {
+    font-size: 17px; margin: 0; padding: 16px;
+    border-bottom: 1px solid var(--border);
+    letter-spacing: 0.3px;
+  }
+  #sidebar h1 span { color: var(--accent); }
+  .section { padding: 14px 16px; border-bottom: 1px solid var(--border); }
+  .section h2 {
+    font-size: 11px; text-transform: uppercase; letter-spacing: 1px;
+    color: var(--muted); margin: 0 0 10px;
+  }
+  label { display: block; font-size: 12px; color: var(--muted); margin: 8px 0 3px; }
+  input[type=text], input[type=number] {
+    width: 100%; padding: 7px 9px;
+    background: var(--panel-2); border: 1px solid var(--border);
+    border-radius: 6px; color: var(--text); font-size: 13px;
+  }
+  input:focus { outline: none; border-color: var(--accent); }
+  .row { display: flex; gap: 8px; }
+  .row > div { flex: 1; }
+  button {
+    width: 100%; padding: 9px; margin-top: 12px;
+    background: var(--accent); color: #fff; border: none;
+    border-radius: 6px; font-size: 13px; font-weight: 600; cursor: pointer;
+  }
+  button:hover { background: var(--accent-2); }
+  button.secondary { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); }
+  button.secondary:hover { background: var(--border); }
+  button.danger { background: transparent; color: var(--danger); border: 1px solid var(--danger); }
+  button.danger:hover { background: rgba(224,90,90,0.12); }
+
+  .roomlist { display: flex; flex-direction: column; gap: 6px; }
+  .roomitem {
+    display: flex; align-items: center; gap: 8px;
+    padding: 7px 9px; background: var(--panel-2);
+    border: 1px solid var(--border); border-radius: 6px;
+    font-size: 13px; cursor: pointer;
+  }
+  .roomitem.active { border-color: var(--accent); }
+  .roomitem .swatch { width: 14px; height: 14px; border-radius: 3px; flex-shrink: 0; }
+  .roomitem .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .roomitem .dim { color: var(--muted); font-size: 11px; }
+  .empty { color: var(--muted); font-size: 12px; font-style: italic; }
+
+  .hint { font-size: 11px; color: var(--muted); line-height: 1.5; margin-top: 6px; }
+  .hint b { color: var(--text); }
+
+  /* Canvas */
+  #stage { flex: 1; position: relative; overflow: hidden; }
+  #canvas { display: block; cursor: grab; }
+  #canvas.dragging { cursor: grabbing; }
+  #toolbar {
+    position: absolute; top: 12px; left: 12px;
+    display: flex; gap: 6px; align-items: center;
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 8px; padding: 6px;
+  }
+  #toolbar button {
+    width: auto; margin: 0; padding: 6px 10px; font-size: 12px;
+    background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+  }
+  #toolbar button:hover { background: var(--border); }
+  #toolbar .info { font-size: 12px; color: var(--muted); padding: 0 6px; }
+  #editbar {
+    position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
+    display: none; gap: 8px; align-items: center;
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px 12px;
+  }
+  #editbar.show { display: flex; }
+  #editbar input { width: 70px; }
+  #editbar label { margin: 0 4px 0 0; color: var(--muted); }
+  #editbar button { width: auto; margin: 0; padding: 6px 10px; font-size: 12px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="sidebar">
+    <h1>Floor<span>Sketch</span></h1>
+
+    <div class="section">
+      <h2>Add a room</h2>
+      <label>Name</label>
+      <input type="text" id="r-name" placeholder="e.g. Living room">
+      <div class="row">
+        <div>
+          <label>Width (m)</label>
+          <input type="number" id="r-w" value="4" step="0.1" min="0.1">
+        </div>
+        <div>
+          <label>Height (m)</label>
+          <input type="number" id="r-h" value="3" step="0.1" min="0.1">
+        </div>
+      </div>
+      <button id="add-btn">+ Add room</button>
+      <div class="hint">New rooms snap to the edges of existing ones — drag them together for a seamless apartment.</div>
+    </div>
+
+    <div class="section">
+      <h2>Rooms</h2>
+      <div class="roomlist" id="roomlist"></div>
+    </div>
+
+    <div class="section">
+      <h2>Project</h2>
+      <button class="secondary" id="save-btn">Save to file (.json)</button>
+      <button class="secondary" id="load-btn">Load from file</button>
+      <button class="secondary" id="png-btn">Export as PNG</button>
+      <input type="file" id="file-in" accept="application/json" style="display:none">
+      <div class="hint" style="margin-top:12px">
+        <b>Drag</b> a room to move it · <b>click</b> to select<br>
+        <b>Scroll</b> to zoom · <b>Space+drag</b> or middle-drag to pan
+      </div>
+    </div>
+  </div>
+
+  <div id="stage">
+    <canvas id="canvas"></canvas>
+    <div id="toolbar">
+      <button id="zoom-out">−</button>
+      <span class="info" id="zoom-info">100%</span>
+      <button id="zoom-in">+</button>
+      <button id="fit-btn">Fit</button>
+      <button id="grid-btn">Grid: on</button>
+      <span class="info" id="total-info"></span>
+    </div>
+    <div id="editbar">
+      <span id="edit-name" style="font-weight:600;margin-right:4px"></span>
+      <label>W</label><input type="number" id="edit-w" step="0.1" min="0.1">
+      <label>H</label><input type="number" id="edit-h" step="0.1" min="0.1">
+      <button class="secondary" id="rename-btn">Rename</button>
+      <button class="danger" id="del-btn" style="border-color:var(--danger);color:var(--danger)">Delete</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  "use strict";
+  const canvas = document.getElementById("canvas");
+  const ctx = canvas.getContext("2d");
+
+  // World units: meters. PPM = base pixels per meter at zoom 1.
+  const PPM = 50;
+  const SNAP_PX = 12;            // snap threshold in screen pixels
+  const COLORS = ["#4a9eff","#5ec98a","#e0a03d","#d56fb0","#7d6fe0","#e0685a","#46c2c2","#b0c93d"];
+
+  let rooms = [];
+  let nextId = 1;
+  let colorIdx = 0;
+  let selectedId = null;
+
+  // View transform
+  let scale = 1;                 // zoom
+  let originX = 0, originY = 0;  // screen px offset of world (0,0)
+  let showGrid = true;
+
+  // ---- coordinate helpers ----
+  const worldToScreen = (wx, wy) => [originX + wx * PPM * scale, originY + wy * PPM * scale];
+  const screenToWorld = (sx, sy) => [(sx - originX) / (PPM * scale), (sy - originY) / (PPM * scale)];
+
+  function resize() {
+    const r = canvas.parentElement.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = r.width * dpr;
+    canvas.height = r.height * dpr;
+    canvas.style.width = r.width + "px";
+    canvas.style.height = r.height + "px";
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    draw();
+  }
+  const cw = () => canvas.clientWidth;
+  const ch = () => canvas.clientHeight;
+
+  // ---- room model ----
+  function addRoom(name, w, h) {
+    const color = COLORS[colorIdx++ % COLORS.length];
+    // place to the right of existing rooms, or at origin
+    let x = 0, y = 0;
+    if (rooms.length) {
+      const maxX = Math.max(...rooms.map(r => r.x + r.w));
+      x = maxX; y = 0;
+    }
+    const room = { id: nextId++, name: name || ("Room " + nextId), x, y, w, h, color };
+    rooms.push(room);
+    selectedId = room.id;
+    fitIfFirst();
+    renderList(); draw(); updateEditbar();
+    return room;
+  }
+
+  function fitIfFirst() {
+    if (rooms.length === 1) fitView();
+  }
+
+  function deleteRoom(id) {
+    rooms = rooms.filter(r => r.id !== id);
+    if (selectedId === id) selectedId = null;
+    renderList(); draw(); updateEditbar();
+  }
+
+  // ---- snapping: snap a moving room's edges to other rooms' edges & grid ----
+  function snapRoom(room, dx, dy) {
+    let nx = room.x + dx, ny = room.y + dy;
+    const thresh = SNAP_PX / (PPM * scale); // world units
+    const others = rooms.filter(r => r.id !== room.id);
+
+    // candidate snap targets for x: left/right edges of others
+    const xTargets = [], yTargets = [];
+    for (const o of others) {
+      xTargets.push(o.x, o.x + o.w);     // align my left to their edges
+      yTargets.push(o.y, o.y + o.h);
+    }
+    // also allow my right edge to meet their edges, and grid lines
+    let bestXd = thresh, snapX = null;
+    let bestYd = thresh, snapY = null;
+
+    const myXedges = [ [nx, 0], [nx + room.w, room.w] ]; // [pos, offsetFromLeft]
+    const myYedges = [ [ny, 0], [ny + room.h, room.h] ];
+
+    for (const [pos, off] of myXedges) {
+      for (const t of xTargets) {
+        const d = Math.abs(pos - t);
+        if (d < bestXd) { bestXd = d; snapX = t - off; }
+      }
+      // grid snap (0.5m)
+      const g = Math.round(pos * 2) / 2;
+      const d = Math.abs(pos - g);
+      if (d < bestXd) { bestXd = d; snapX = g - off; }
+    }
+    for (const [pos, off] of myYedges) {
+      for (const t of yTargets) {
+        const d = Math.abs(pos - t);
+        if (d < bestYd) { bestYd = d; snapY = t - off; }
+      }
+      const g = Math.round(pos * 2) / 2;
+      const d = Math.abs(pos - g);
+      if (d < bestYd) { bestYd = d; snapY = g - off; }
+    }
+    if (snapX !== null) nx = snapX;
+    if (snapY !== null) ny = snapY;
+    room.x = nx; room.y = ny;
+  }
+
+  // ---- hit testing ----
+  function roomAt(sx, sy) {
+    const [wx, wy] = screenToWorld(sx, sy);
+    // topmost last-drawn first
+    for (let i = rooms.length - 1; i >= 0; i--) {
+      const r = rooms[i];
+      if (wx >= r.x && wx <= r.x + r.w && wy >= r.y && wy <= r.y + r.h) return r;
+    }
+    return null;
+  }
+
+  // ---- drawing ----
+  function draw() {
+    ctx.clearRect(0, 0, cw(), ch());
+    if (showGrid) drawGrid();
+    for (const r of rooms) drawRoom(r);
+  }
+
+  function drawGrid() {
+    const step = PPM * scale; // 1m
+    const startX = originX % step, startY = originY % step;
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = "rgba(255,255,255,0.05)";
+    ctx.beginPath();
+    for (let x = startX; x < cw(); x += step) { ctx.moveTo(x, 0); ctx.lineTo(x, ch()); }
+    for (let y = startY; y < ch(); y += step) { ctx.moveTo(0, y); ctx.lineTo(cw(), y); }
+    ctx.stroke();
+    // axis at world 0,0
+    ctx.strokeStyle = "rgba(255,255,255,0.12)";
+    ctx.beginPath();
+    ctx.moveTo(originX, 0); ctx.lineTo(originX, ch());
+    ctx.moveTo(0, originY); ctx.lineTo(cw(), originY);
+    ctx.stroke();
+  }
+
+  function drawRoom(r) {
+    const [sx, sy] = worldToScreen(r.x, r.y);
+    const w = r.w * PPM * scale, h = r.h * PPM * scale;
+    const sel = r.id === selectedId;
+
+    ctx.fillStyle = hexA(r.color, sel ? 0.30 : 0.18);
+    ctx.fillRect(sx, sy, w, h);
+    ctx.lineWidth = sel ? 2.5 : 1.5;
+    ctx.strokeStyle = r.color;
+    ctx.strokeRect(sx, sy, w, h);
+
+    // label
+    ctx.fillStyle = "#fff";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const cx = sx + w / 2, cy = sy + h / 2;
+    ctx.font = "600 13px -apple-system, sans-serif";
+    if (w > 50 && h > 36) {
+      ctx.fillText(r.name, cx, cy - 8);
+      ctx.fillStyle = "rgba(255,255,255,0.7)";
+      ctx.font = "11px -apple-system, sans-serif";
+      ctx.fillText(`${fmt(r.w)} × ${fmt(r.h)} m`, cx, cy + 9);
+      ctx.fillStyle = "rgba(255,255,255,0.5)";
+      ctx.font = "10px -apple-system, sans-serif";
+      ctx.fillText(`${fmt(r.w * r.h)} m²`, cx, cy + 24);
+    }
+
+    // dimension ticks on selected
+    if (sel) {
+      ctx.fillStyle = r.color;
+      ctx.font = "11px -apple-system, sans-serif";
+      ctx.fillText(fmt(r.w) + " m", cx, sy - 10);
+      ctx.save();
+      ctx.translate(sx - 12, cy); ctx.rotate(-Math.PI / 2);
+      ctx.fillText(fmt(r.h) + " m", 0, 0);
+      ctx.restore();
+    }
+  }
+
+  // ---- utils ----
+  const fmt = n => (Math.round(n * 100) / 100).toString();
+  function hexA(hex, a) {
+    const n = parseInt(hex.slice(1), 16);
+    return `rgba(${(n>>16)&255},${(n>>8)&255},${n&255},${a})`;
+  }
+
+  function totalArea() {
+    return rooms.reduce((s, r) => s + r.w * r.h, 0);
+  }
+
+  // ---- view fit ----
+  function fitView() {
+    if (!rooms.length) {
+      scale = 1; originX = cw() / 2; originY = ch() / 2;
+      draw(); updateZoom(); return;
+    }
+    const minX = Math.min(...rooms.map(r => r.x));
+    const minY = Math.min(...rooms.map(r => r.y));
+    const maxX = Math.max(...rooms.map(r => r.x + r.w));
+    const maxY = Math.max(...rooms.map(r => r.y + r.h));
+    const pad = 60;
+    const bw = (maxX - minX) * PPM, bh = (maxY - minY) * PPM;
+    const sx = (cw() - pad * 2) / bw, sy = (ch() - pad * 2) / bh;
+    scale = Math.min(sx, sy, 3);
+    if (!isFinite(scale) || scale <= 0) scale = 1;
+    originX = pad + (cw() - pad * 2 - bw * scale) / 2 - minX * PPM * scale;
+    originY = pad + (ch() - pad * 2 - bh * scale) / 2 - minY * PPM * scale;
+    draw(); updateZoom();
+  }
+
+  // ---- UI: sidebar list ----
+  function renderList() {
+    const el = document.getElementById("roomlist");
+    if (!rooms.length) { el.innerHTML = '<div class="empty">No rooms yet.</div>'; updateTotals(); return; }
+    el.innerHTML = "";
+    for (const r of rooms) {
+      const div = document.createElement("div");
+      div.className = "roomitem" + (r.id === selectedId ? " active" : "");
+      div.innerHTML = `<span class="swatch" style="background:${r.color}"></span>
+        <span class="name">${escapeHtml(r.name)}</span>
+        <span class="dim">${fmt(r.w)}×${fmt(r.h)}</span>`;
+      div.onclick = () => { selectedId = r.id; renderList(); draw(); updateEditbar(); };
+      el.appendChild(div);
+    }
+    updateTotals();
+  }
+  const escapeHtml = s => s.replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+  function updateTotals() {
+    document.getElementById("total-info").textContent =
+      rooms.length ? `${rooms.length} rooms · ${fmt(totalArea())} m²` : "";
+  }
+  function updateZoom() {
+    document.getElementById("zoom-info").textContent = Math.round(scale * 100) + "%";
+  }
+
+  function updateEditbar() {
+    const bar = document.getElementById("editbar");
+    const r = rooms.find(x => x.id === selectedId);
+    if (!r) { bar.classList.remove("show"); return; }
+    bar.classList.add("show");
+    document.getElementById("edit-name").textContent = r.name;
+    document.getElementById("edit-w").value = fmt(r.w);
+    document.getElementById("edit-h").value = fmt(r.h);
+  }
+
+  // ---- events: add ----
+  document.getElementById("add-btn").onclick = () => {
+    const name = document.getElementById("r-name").value.trim();
+    const w = parseFloat(document.getElementById("r-w").value);
+    const h = parseFloat(document.getElementById("r-h").value);
+    if (!(w > 0) || !(h > 0)) return alert("Enter valid width and height.");
+    addRoom(name, w, h);
+    document.getElementById("r-name").value = "";
+    document.getElementById("r-name").focus();
+  };
+  document.getElementById("r-name").addEventListener("keydown", e => {
+    if (e.key === "Enter") document.getElementById("add-btn").click();
+  });
+
+  // ---- editbar ----
+  document.getElementById("edit-w").addEventListener("change", e => {
+    const r = rooms.find(x => x.id === selectedId); if (!r) return;
+    const v = parseFloat(e.target.value); if (v > 0) { r.w = v; renderList(); draw(); }
+  });
+  document.getElementById("edit-h").addEventListener("change", e => {
+    const r = rooms.find(x => x.id === selectedId); if (!r) return;
+    const v = parseFloat(e.target.value); if (v > 0) { r.h = v; renderList(); draw(); }
+  });
+  document.getElementById("rename-btn").onclick = () => {
+    const r = rooms.find(x => x.id === selectedId); if (!r) return;
+    const n = prompt("Room name:", r.name);
+    if (n !== null) { r.name = n.trim() || r.name; renderList(); draw(); updateEditbar(); }
+  };
+  document.getElementById("del-btn").onclick = () => {
+    if (selectedId != null) deleteRoom(selectedId);
+  };
+
+  // ---- toolbar ----
+  document.getElementById("zoom-in").onclick = () => zoomAt(cw()/2, ch()/2, 1.2);
+  document.getElementById("zoom-out").onclick = () => zoomAt(cw()/2, ch()/2, 1/1.2);
+  document.getElementById("fit-btn").onclick = fitView;
+  document.getElementById("grid-btn").onclick = e => {
+    showGrid = !showGrid;
+    e.target.textContent = "Grid: " + (showGrid ? "on" : "off");
+    draw();
+  };
+
+  function zoomAt(sx, sy, factor) {
+    const [wx, wy] = screenToWorld(sx, sy);
+    scale = Math.max(0.1, Math.min(8, scale * factor));
+    originX = sx - wx * PPM * scale;
+    originY = sy - wy * PPM * scale;
+    draw(); updateZoom();
+  }
+
+  // ---- canvas interaction ----
+  let mode = null;              // 'drag' | 'pan' | null
+  let dragRoom = null, dragStartW = null, last = null, spaceDown = false, moved = false;
+
+  canvas.addEventListener("mousedown", e => {
+    const sx = e.offsetX, sy = e.offsetY;
+    moved = false;
+    if (e.button === 1 || spaceDown) {        // pan
+      mode = "pan"; last = [sx, sy]; canvas.classList.add("dragging"); e.preventDefault(); return;
+    }
+    const r = roomAt(sx, sy);
+    if (r) {
+      selectedId = r.id; dragRoom = r; mode = "drag";
+      const [wx, wy] = screenToWorld(sx, sy);
+      dragStartW = [wx - r.x, wy - r.y];
+      last = [wx, wy];
+      renderList(); draw(); updateEditbar();
+    } else {
+      selectedId = null; renderList(); draw(); updateEditbar();
+      mode = "pan"; last = [sx, sy]; canvas.classList.add("dragging");
+    }
+  });
+
+  window.addEventListener("mousemove", e => {
+    if (!mode) return;
+    const rect = canvas.getBoundingClientRect();
+    const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+    if (mode === "pan") {
+      originX += sx - last[0]; originY += sy - last[1]; last = [sx, sy];
+      moved = true; draw();
+    } else if (mode === "drag" && dragRoom) {
+      const [wx, wy] = screenToWorld(sx, sy);
+      const targetX = wx - dragStartW[0], targetY = wy - dragStartW[1];
+      const dx = targetX - dragRoom.x, dy = targetY - dragRoom.y;
+      snapRoom(dragRoom, dx, dy);
+      moved = true; draw();
+    }
+  });
+
+  window.addEventListener("mouseup", () => {
+    if (mode === "drag") { renderList(); updateEditbar(); }
+    mode = null; dragRoom = null; canvas.classList.remove("dragging");
+  });
+
+  canvas.addEventListener("wheel", e => {
+    e.preventDefault();
+    zoomAt(e.offsetX, e.offsetY, e.deltaY < 0 ? 1.1 : 1/1.1);
+  }, { passive: false });
+
+  window.addEventListener("keydown", e => {
+    if (e.code === "Space" && e.target.tagName !== "INPUT") { spaceDown = true; e.preventDefault(); }
+    if ((e.key === "Delete" || e.key === "Backspace") && e.target.tagName !== "INPUT" && selectedId != null) {
+      deleteRoom(selectedId);
+    }
+  });
+  window.addEventListener("keyup", e => { if (e.code === "Space") spaceDown = false; });
+
+  // ---- save / load / export ----
+  document.getElementById("save-btn").onclick = () => {
+    const data = JSON.stringify({ version: 1, rooms, nextId, colorIdx }, null, 2);
+    const blob = new Blob([data], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "floorsketch.json";
+    a.click();
+  };
+  document.getElementById("load-btn").onclick = () => document.getElementById("file-in").click();
+  document.getElementById("file-in").addEventListener("change", e => {
+    const f = e.target.files[0]; if (!f) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const d = JSON.parse(reader.result);
+        rooms = d.rooms || []; nextId = d.nextId || (rooms.length + 1); colorIdx = d.colorIdx || 0;
+        selectedId = null; renderList(); fitView(); updateEditbar();
+      } catch (err) { alert("Could not read file: " + err.message); }
+    };
+    reader.readAsText(f);
+    e.target.value = "";
+  });
+  document.getElementById("png-btn").onclick = () => {
+    // redraw on white for export
+    const prevGrid = showGrid, prevSel = selectedId;
+    selectedId = null;
+    const exp = document.createElement("canvas");
+    const pad = 40;
+    if (!rooms.length) return alert("Add a room first.");
+    const minX = Math.min(...rooms.map(r=>r.x)), minY = Math.min(...rooms.map(r=>r.y));
+    const maxX = Math.max(...rooms.map(r=>r.x+r.w)), maxY = Math.max(...rooms.map(r=>r.y+r.h));
+    const W = (maxX-minX)*PPM + pad*2, H = (maxY-minY)*PPM + pad*2;
+    exp.width = W; exp.height = H;
+    const ex = exp.getContext("2d");
+    ex.fillStyle = "#ffffff"; ex.fillRect(0,0,W,H);
+    for (const r of rooms) {
+      const x = pad + (r.x-minX)*PPM, y = pad + (r.y-minY)*PPM, w = r.w*PPM, h = r.h*PPM;
+      ex.fillStyle = hexA(r.color, 0.18); ex.fillRect(x,y,w,h);
+      ex.lineWidth = 2; ex.strokeStyle = r.color; ex.strokeRect(x,y,w,h);
+      ex.fillStyle = "#222"; ex.textAlign="center"; ex.textBaseline="middle";
+      ex.font = "600 13px sans-serif"; ex.fillText(r.name, x+w/2, y+h/2-8);
+      ex.fillStyle = "#666"; ex.font = "11px sans-serif";
+      ex.fillText(`${fmt(r.w)} × ${fmt(r.h)} m`, x+w/2, y+h/2+8);
+    }
+    selectedId = prevSel; showGrid = prevGrid; draw();
+    const a = document.createElement("a");
+    a.href = exp.toDataURL("image/png"); a.download = "floorsketch.png"; a.click();
+  };
+
+  // ---- init ----
+  window.addEventListener("resize", resize);
+  resize();
+  originX = cw()/2; originY = ch()/2;
+  renderList(); draw(); updateZoom();
+})();
+</script>
+</body>
+</html>
